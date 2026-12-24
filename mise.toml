@@ -6,3 +6,27 @@ rust = "latest"
 version = "latest"
 bin = "souther"
 asset_pattern = "souther"
+
+[tasks.build]
+description = "souther-ex をビルドする"
+run = "cargo build"
+
+[tasks.test]
+description = "テストを実行する"
+run = "cargo test"
+
+[tasks.lint]
+description = "clippy でリントを実行する"
+run = "cargo clippy --all-targets -- -D warnings"
+
+[tasks.install]
+description = "souther-ex をローカルにインストールする"
+run = "cargo install --path ."
+
+[tasks.demo]
+description = "フィクスチャで人間向け出力を確認する"
+run = "cargo run -- tests/fixtures/trip.sou"
+
+[tasks.demo-compact]
+description = "フィクスチャで compact 出力を確認する"
+run = "cargo run -- --compact tests/fixtures/trip.sou"
