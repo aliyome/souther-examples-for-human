@@ -438,3 +438,267 @@ fn ラッパー実行で終了コード伝播とstderr透過と空stdout失敗�
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+/// injected behavior は verified が空でも specified が declared を満たしていれば signature チェックが ✓ になること。
+#[test]
+fn injected_behaviorのsignatureはspecified基準で達成判定される() {
+    let json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "satisfied",
+        "modules": [{
+            "module": "example.account",
+            "status": "complete",
+            "behaviors": [{
+                "name": "currentBalance",
+                "implementation": "injected",
+                "rows": 2,
+                "status": "complete",
+                "signature": {
+                    "output": {
+                        "declared": ["Balance", "NotFound"],
+                        "specified": ["Balance", "NotFound"],
+                        "verified": []
+                    }
+                },
+                "findings": []
+            }]
+        }],
+        "sources": { "0": "account.sou" }
+    }"#;
+
+    let raw: RawReport = serde_json::from_str(json).unwrap();
+    let report = Report::from_raw(raw);
+    assert_eq!(report.checks.signature.passed, 2);
+    assert_eq!(report.checks.signature.total, 2);
+    assert!(report.checks.signature.is_passed());
+
+    let resolver = SourceResolver::new(report.sources.clone(), vec![]);
+    let human = render::human::render(&report, &resolver, "account.sou", false);
+    assert!(human.contains("Checks:  signature 2/2 ✓"));
+}
+
+/// rewrite_unnoticed・interaction_uncovered・boundary_not_told_from_another・tilt_of_a_derived_value_not_shown
+/// が GapKind::Other に落ちず詳細つきで描画されること。
+#[test]
+fn 追加4種のrefused_findingを詳細つきで描画できる() {
+    let json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "not_satisfied",
+        "modules": [{
+            "module": "example.crm",
+            "status": "complete",
+            "behaviors": [{
+                "name": "convertLead",
+                "implementation": "implemented",
+                "rows": 5,
+                "status": "complete",
+                "interaction": {
+                    "obligations": [
+                        { "made": true },
+                        { "made": true }
+                    ],
+                    "groups": [{
+                        "group": 0,
+                        "factors": [
+                            { "outcomes": [[{ "kind": "arm", "construct": { "definition": "budgetReasons" }, "part": 0 }]] },
+                            { "outcomes": [[{ "kind": "case", "at": "request.intent", "outcome": "OpportunityRequested" }]] }
+                        ]
+                    }]
+                },
+                "findings": [
+                    {
+                        "kind": "rewrite_unnoticed",
+                        "disposition": "refused",
+                        "subject": "convertLead",
+                        "obligationId": {
+                            "rewrite": "fold_after_one_step",
+                            "module": "souther.list",
+                            "definition": "map"
+                        }
+                    },
+                    {
+                        "kind": "interaction_uncovered",
+                        "disposition": "refused",
+                        "subject": "convertLead",
+                        "pattern": { "group": 0, "fixed": [0, 0] },
+                        "combinations": 2
+                    },
+                    {
+                        "kind": "boundary_not_told_from_another",
+                        "disposition": "refused",
+                        "subject": "a = b / 2 * a - b = 10"
+                    },
+                    {
+                        "kind": "tilt_of_a_derived_value_not_shown",
+                        "disposition": "refused",
+                        "subject": "1/3 * x + 1/3 * y / x",
+                        "obligationId": { "position": "x" }
+                    }
+                ]
+            }]
+        }],
+        "sources": { "0": "crm.sou" }
+    }"#;
+
+    let raw: RawReport = serde_json::from_str(json).unwrap();
+    let report = Report::from_raw(raw);
+    assert_eq!(report.total_gaps(), 4);
+    assert_eq!(report.checks.interactions.passed, 2);
+    assert_eq!(report.checks.interactions.total, 4);
+
+    let gaps = &report.modules[0].behaviors[0].gaps;
+    assert!(matches!(
+        &gaps[0].kind,
+        GapKind::RewriteUnnoticed { rewrite, target }
+            if rewrite == "fold_after_one_step" && target == "souther.list.map"
+    ));
+    assert!(matches!(
+        &gaps[1].kind,
+        GapKind::InteractionUncovered { factors, combinations }
+            if factors == &vec!["budgetReasons#0", "request.intent=OpportunityRequested"] && *combinations == 2
+    ));
+    assert!(matches!(
+        &gaps[2].kind,
+        GapKind::BoundaryNotToldApart { boundary, alternative }
+            if boundary == "a = b" && alternative == "2 * a - b = 10"
+    ));
+    assert!(matches!(
+        &gaps[3].kind,
+        GapKind::DerivedTiltUnshown { position, expression }
+            if position == "x" && expression == "1/3 * x + 1/3 * y"
+    ));
+
+    let resolver = SourceResolver::new(report.sources.clone(), vec![]);
+    let human = render::human::render(&report, &resolver, "crm.sou", false);
+    assert!(human.contains("REWR  fold_after_one_step in souther.list.map"));
+    assert!(human.contains("INTER budgetReasons#0, request.intent=OpportunityRequested (2 combinations)"));
+    assert!(human.contains("DIST  a = b vs 2 * a - b = 10"));
+    assert!(human.contains("TILT  x in 1/3 * x + 1/3 * y"));
+    assert!(human.contains("interactions 2/4 ✗"));
+
+    let compact = render::compact::render(&report, &resolver, "crm.sou");
+    assert!(compact.contains("- convertLead REWR fold_after_one_step in souther.list.map"));
+    assert!(compact.contains("- convertLead INTER budgetReasons#0, request.intent=OpportunityRequested (2 combinations)"));
+    assert!(compact.contains("- convertLead DIST a = b vs 2 * a - b = 10"));
+    assert!(compact.contains("- convertLead TILT x in 1/3 * x + 1/3 * y"));
+}
+
+/// toBeChangedFirst と status == partial / weakening が人間向け・コンパクト出力の両方に描画されること。
+#[test]
+fn to_be_changed_firstとpartialとweakeningを描画できる() {
+    let json = r#"{
+        "schemaVersion": 28,
+        "status": "partial",
+        "adequacy": "not_satisfied",
+        "weakening": ["behavior_to_be_changed_first"],
+        "modules": [{
+            "module": "example.billing",
+            "status": "partial",
+            "behaviors": [{
+                "name": "issueInvoice",
+                "rows": 3,
+                "status": "partial",
+                "weakening": ["behavior_to_be_changed_first"],
+                "toBeChangedFirst": {
+                    "figures": ["questions_a_statement_is_asked"],
+                    "helpersAppliedToEachElement": [{
+                        "helper": "example.billing.isBusinessDay",
+                        "applicationsAtMost": 88,
+                        "calledInside": ["example.billing.dueDate"]
+                    }]
+                },
+                "findings": []
+            }]
+        }],
+        "sources": { "0": "billing.sou" }
+    }"#;
+
+    let raw: RawReport = serde_json::from_str(json).unwrap();
+    let report = Report::from_raw(raw);
+    let resolver = SourceResolver::new(report.sources.clone(), vec![]);
+
+    let human = render::human::render(&report, &resolver, "billing.sou", false);
+    assert!(human.contains("Change first:"));
+    assert!(human.contains("issueInvoice example.billing.isBusinessDay (<= 88 applications) via example.billing.dueDate"));
+    assert!(human.contains("Status:  not adequate (partial: behavior_to_be_changed_first; fails under --strict)"));
+
+    let compact = render::compact::render(&report, &resolver, "billing.sou");
+    assert!(compact.contains("billing.sou: inadequate (0 gaps, partial: behavior_to_be_changed_first)"));
+    assert!(compact.contains("! change_first issueInvoice example.billing.isBusinessDay (<=88)"));
+}
+
+/// undecided finding（pair_uncovered を含む）・空条件の decision_rule_uncovered・source 参照 keptOpenBy が描画されること。
+#[test]
+fn undecidedと無条件ルールとsource参照kept_open_byを描画できる() {
+    let json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "not_satisfied",
+        "modules": [{
+            "module": "example.cli",
+            "status": "complete",
+            "behaviors": [{
+                "name": "greet",
+                "rows": 0,
+                "status": "complete",
+                "findings": [
+                    {
+                        "kind": "decision_rule_uncovered",
+                        "disposition": "refused",
+                        "subject": "greet",
+                        "obligationId": { "behavior": "greet", "conditions": [] }
+                    },
+                    {
+                        "kind": "pair_uncovered",
+                        "disposition": "undecided",
+                        "subject": "greet",
+                        "obligationId": {
+                            "behavior": "greet",
+                            "classes": [
+                                { "axis": "greet/category", "class": "General" },
+                                { "axis": "greet/period", "class": "Short" }
+                            ]
+                        }
+                    }
+                ]
+            }]
+        }],
+        "sources": { "0": "hello.sou" }
+    }"#;
+
+    let raw: RawReport = serde_json::from_str(json).unwrap();
+    let report = Report::from_raw(raw);
+    assert_eq!(report.total_gaps(), 1);
+    assert_eq!(report.modules[0].behaviors[0].undecided.len(), 1);
+
+    let resolver = SourceResolver::new(report.sources.clone(), vec![]);
+    let human = render::human::render(&report, &resolver, "hello.sou", false);
+    assert!(human.contains("RULE  no example takes this decision rule"));
+    assert!(human.contains("Undecided:"));
+    assert!(human.contains("PAIR  greet: category=General x period=Short"));
+
+    let compact = render::compact::render(&report, &resolver, "hello.sou");
+    assert!(compact.contains("- greet RULE no example takes this decision rule"));
+    assert!(compact.contains("? greet PAIR category=General x period=Short"));
+
+    // keptOpenBy の kind == "source" がファイル名に解決される
+    let err_json = r#"{
+        "schemaVersion": 28,
+        "status": "partial",
+        "adequacy": "undetermined",
+        "keptOpenBy": [
+            { "kind": "observation_absent", "about": { "kind": "source", "source": "0" } }
+        ],
+        "modules": [],
+        "sources": { "0": "invoicing.sou" }
+    }"#;
+    let err_raw: RawReport = serde_json::from_str(err_json).unwrap();
+    let err_report = Report::from_raw(err_raw);
+    let err_resolver = SourceResolver::new(err_report.sources.clone(), vec![]);
+    let err_human = render::human::render(&err_report, &err_resolver, "invoicing.sou", false);
+    assert!(err_human.contains("observation_absent: source invoicing.sou"));
+    let err_compact = render::compact::render(&err_report, &err_resolver, "invoicing.sou");
+    assert!(err_compact.contains("? observation_absent source invoicing.sou"));
+}

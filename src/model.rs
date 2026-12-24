@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use crate::schema::{
     RawBehavior, RawBoundaryObligation, RawBranchObligation, RawDeclaration, RawExclusion,
-    RawFinding, RawKeptOpen, RawLocation, RawModule, RawReport,
+    RawFinding, RawInteractionGroup, RawInteractionOutcome, RawKeptOpen, RawLocation, RawModule,
+    RawReport, RawToBeChangedFirst,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +87,25 @@ pub enum GapKind {
     DecisionRuleUncovered {
         condition: String,
     },
+    RewriteUnnoticed {
+        rewrite: String,
+        target: String,
+    },
+    InteractionUncovered {
+        factors: Vec<String>,
+        combinations: usize,
+    },
+    BoundaryNotToldApart {
+        boundary: String,
+        alternative: String,
+    },
+    DerivedTiltUnshown {
+        position: String,
+        expression: String,
+    },
+    PairUncovered {
+        classes: Vec<String>,
+    },
     Other {
         kind: String,
         subject: String,
@@ -127,6 +147,7 @@ pub struct CheckCounts {
     pub partitions: CheckCount,
     pub branches: CheckCount,
     pub rules: CheckCount,
+    pub interactions: CheckCount,
     pub replacement: CheckCount,
 }
 
@@ -136,6 +157,7 @@ impl CheckCounts {
         self.partitions.add(other.partitions);
         self.branches.add(other.branches);
         self.rules.add(other.rules);
+        self.interactions.add(other.interactions);
         self.replacement.add(other.replacement);
     }
 }
@@ -146,7 +168,21 @@ pub struct BehaviorChecks {
     pub partitions: CheckCount,
     pub branches: CheckCount,
     pub rules: CheckCount,
+    pub interactions: CheckCount,
     pub replacement: CheckCount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperApplied {
+    pub helper: String,
+    pub applications_at_most: Option<usize>,
+    pub called_inside: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToBeChangedFirst {
+    pub figures: Vec<String>,
+    pub helpers: Vec<HelperApplied>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,13 +196,17 @@ pub struct BehaviorReport {
     pub name: String,
     pub rows: usize,
     pub gaps: Vec<Gap>,
+    pub undecided: Vec<Gap>,
     pub checks: BehaviorChecks,
+    pub weakening: Vec<String>,
+    pub to_be_changed_first: Option<ToBeChangedFirst>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclarationReport {
     pub name: String,
     pub gaps: Vec<Gap>,
+    pub undecided: Vec<Gap>,
     pub exclusions: Vec<ExclusionNote>,
 }
 
@@ -183,6 +223,7 @@ pub struct Report {
     pub compiler_version: Option<String>,
     pub status: ReportStatus,
     pub adequacy: Adequacy,
+    pub weakening: Vec<String>,
     pub kept_open_by: Vec<KeptOpen>,
     pub modules: Vec<ModuleReport>,
     pub sources: BTreeMap<String, String>,
@@ -204,7 +245,11 @@ impl Report {
             other => Adequacy::Unknown(other.to_string()),
         };
 
-        let kept_open_by = raw.kept_open_by.iter().map(convert_kept_open).collect();
+        let kept_open_by = raw
+            .kept_open_by
+            .iter()
+            .map(|ko| convert_kept_open(ko, &raw.sources))
+            .collect();
 
         let mut checks = CheckCounts::default();
         let modules: Vec<ModuleReport> = raw
@@ -224,6 +269,7 @@ impl Report {
             compiler_version: raw.compiler_version,
             status,
             adequacy,
+            weakening: raw.weakening,
             kept_open_by,
             modules,
             sources: raw.sources,
@@ -275,12 +321,19 @@ fn convert_declaration(raw: RawDeclaration) -> DeclarationReport {
         .filter(|f| f.disposition == "refused")
         .map(|f| convert_declaration_finding(f, &raw.obligations))
         .collect();
+    let undecided = raw
+        .findings
+        .iter()
+        .filter(|f| f.disposition == "undecided")
+        .map(|f| convert_declaration_finding(f, &raw.obligations))
+        .collect();
 
     let exclusions = summarize_exclusions(&raw.excluded);
 
     DeclarationReport {
         name: raw.name,
         gaps,
+        undecided,
         exclusions,
     }
 }
@@ -297,23 +350,68 @@ fn convert_behavior(raw: RawBehavior) -> BehaviorReport {
         .as_ref()
         .map(|b| b.obligations.as_slice())
         .unwrap_or(&[]);
+    let interaction_groups = raw
+        .interaction
+        .as_ref()
+        .map(|i| i.groups.as_slice())
+        .unwrap_or(&[]);
 
     let gaps = raw
         .findings
         .iter()
         .filter(|f| f.disposition == "refused")
         .map(|f| {
-            convert_behavior_finding(f, &raw.name, partition_obligations, branch_obligations)
+            convert_behavior_finding(
+                f,
+                &raw.name,
+                partition_obligations,
+                branch_obligations,
+                interaction_groups,
+            )
+        })
+        .collect();
+    let undecided = raw
+        .findings
+        .iter()
+        .filter(|f| f.disposition == "undecided")
+        .map(|f| {
+            convert_behavior_finding(
+                f,
+                &raw.name,
+                partition_obligations,
+                branch_obligations,
+                interaction_groups,
+            )
         })
         .collect();
 
     let checks = compute_behavior_checks(&raw);
+    let to_be_changed_first = raw.to_be_changed_first.map(convert_to_be_changed_first);
 
     BehaviorReport {
         name: raw.name,
         rows,
         gaps,
+        undecided,
         checks,
+        weakening: raw.weakening,
+        to_be_changed_first,
+    }
+}
+
+fn convert_to_be_changed_first(raw: RawToBeChangedFirst) -> ToBeChangedFirst {
+    let helpers = raw
+        .helpers_applied_to_each_element
+        .into_iter()
+        .map(|h| HelperApplied {
+            helper: h.helper,
+            applications_at_most: h.applications_at_most,
+            called_inside: h.called_inside,
+        })
+        .collect();
+    ToBeChangedFirst {
+        figures: raw.figures,
+        helpers,
     }
 }
 
@@ -323,8 +421,13 @@ fn compute_behavior_checks(raw: &RawBehavior) -> BehaviorChecks {
     if let Some(sig) = &raw.signature
         && let Some(out) = &sig.output
     {
+        // injected / unimplemented は本体がないため verified ではなく specified を達成件数として集計する
+        let passed = match raw.implementation.as_deref() {
+            Some("injected") | Some("unimplemented") => out.specified.len(),
+            _ => out.verified.len(),
+        };
         checks.signature = CheckCount {
-            passed: out.verified.len(),
+            passed,
             total: out.declared.len(),
         };
     }
@@ -362,6 +465,25 @@ fn compute_behavior_checks(raw: &RawBehavior) -> BehaviorChecks {
             .filter(|o| o.taken == Some(true))
             .count();
         checks.rules = CheckCount { passed, total };
+    }
+
+    if let Some(interaction) = &raw.interaction {
+        let ob_passed = interaction
+            .obligations
+            .iter()
+            .filter(|o| o.made == Some(true))
+            .count();
+        let uncovered: usize = raw
+            .findings
+            .iter()
+            .filter(|f| f.kind == "interaction_uncovered" && f.disposition == "refused")
+            .map(|f| f.combinations.unwrap_or(1))
+            .sum();
+        let total = interaction.obligations.len() + uncovered;
+        checks.interactions = CheckCount {
+            passed: ob_passed,
+            total,
+        };
     }
 
     if let Some(replacement) = &raw.replacement {
@@ -432,6 +554,7 @@ fn convert_behavior_finding(
     behavior_name: &str,
     partition_obligations: &[RawBoundaryObligation],
     branch_obligations: &[RawBranchObligation],
+    interaction_groups: &[RawInteractionGroup],
 ) -> Gap {
     let matched_boundary = finding
         .obligation_id
@@ -515,10 +638,57 @@ fn convert_behavior_finding(
             GapKind::ArmUnreached { label, construct }
         }
         "decision_rule_uncovered" => {
-            let condition = format_decision_condition(finding.obligation_id.as_ref())
-                .or_else(|| finding.subject.clone())
-                .unwrap_or_else(|| behavior_name.to_string());
+            let has_empty_conditions = finding
+                .obligation_id
+                .as_ref()
+                .and_then(|v| v.get("conditions"))
+                .and_then(|v| v.as_array())
+                .is_some_and(|arr| arr.is_empty());
+            let condition = if has_empty_conditions {
+                "no example takes this decision rule".to_string()
+            } else {
+                format_decision_condition(finding.obligation_id.as_ref())
+                    .or_else(|| finding.subject.clone())
+                    .unwrap_or_else(|| behavior_name.to_string())
+            };
             GapKind::DecisionRuleUncovered { condition }
+        }
+        "pair_uncovered" => {
+            let classes = extract_pair_classes(
+                finding.obligation_id.as_ref(),
+                behavior_name,
+                finding.subject.as_deref(),
+            );
+            GapKind::PairUncovered { classes }
+        }
+        "rewrite_unnoticed" => {
+            let (rewrite, target) =
+                extract_rewrite_details(finding.obligation_id.as_ref(), finding.subject.as_deref());
+            GapKind::RewriteUnnoticed { rewrite, target }
+        }
+        "interaction_uncovered" => {
+            let factors = extract_interaction_factors(finding, interaction_groups);
+            let combinations = finding.combinations.unwrap_or(1);
+            GapKind::InteractionUncovered {
+                factors,
+                combinations,
+            }
+        }
+        "boundary_not_told_from_another" => {
+            let (boundary, alternative) =
+                extract_boundary_distinction(finding.subject.as_deref(), finding.obligation_id.as_ref());
+            GapKind::BoundaryNotToldApart {
+                boundary,
+                alternative,
+            }
+        }
+        "tilt_of_a_derived_value_not_shown" => {
+            let (position, expression) =
+                extract_derived_tilt(finding.subject.as_deref(), finding.obligation_id.as_ref());
+            GapKind::DerivedTiltUnshown {
+                position,
+                expression,
+            }
         }
         other => GapKind::Other {
             kind: other.to_string(),
@@ -531,6 +701,179 @@ fn convert_behavior_finding(
         location,
         code: finding.code.clone(),
     }
+}
+
+fn extract_rewrite_details(
+    obligation_id: Option<&Value>,
+    subject: Option<&str>,
+) -> (String, String) {
+    let rewrite = obligation_id
+        .and_then(|v| v.get("rewrite"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("rewrite")
+        .to_string();
+    let module = obligation_id
+        .and_then(|v| v.get("module"))
+        .and_then(|v| v.as_str());
+    let definition = obligation_id
+        .and_then(|v| v.get("definition"))
+        .and_then(|v| v.as_str());
+    let target = match (module, definition) {
+        (Some(m), Some(d)) => format!("{m}.{d}"),
+        (None, Some(d)) => d.to_string(),
+        _ => subject.unwrap_or_default().to_string(),
+    };
+    (rewrite, target)
+}
+
+fn extract_interaction_factors(
+    finding: &RawFinding,
+    groups: &[RawInteractionGroup],
+) -> Vec<String> {
+    let Some(pattern) = &finding.pattern else {
+        return finding.subject.clone().into_iter().collect();
+    };
+
+    if let Some(group) = groups.iter().find(|g| g.group == pattern.group) {
+        let mut resolved = Vec::new();
+        for (factor_idx, choice) in pattern.fixed.iter().enumerate() {
+            let Some(outcome_idx) = *choice else {
+                continue;
+            };
+            if let Some(factor) = group.factors.get(factor_idx)
+                && let Some(outcomes) = factor.outcomes.get(outcome_idx)
+            {
+                let formatted: Vec<String> = outcomes.iter().map(format_interaction_outcome).collect();
+                if !formatted.is_empty() {
+                    let entry = formatted.join(" & ");
+                    if !resolved.contains(&entry) {
+                        resolved.push(entry);
+                    }
+                }
+            }
+        }
+        if !resolved.is_empty() {
+            return resolved;
+        }
+    }
+
+    let fixed_str = pattern
+        .fixed
+        .iter()
+        .map(|v| match v {
+            Some(n) => n.to_string(),
+            None => "*".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    vec![format!("group={} fixed=[{fixed_str}]", pattern.group)]
+}
+
+fn format_interaction_outcome(oc: &RawInteractionOutcome) -> String {
+    match oc.kind.as_str() {
+        "case" => match (&oc.at, &oc.outcome) {
+            (Some(at), Some(val)) => format!("{at}={val}"),
+            (None, Some(val)) => val.clone(),
+            (Some(at), None) => at.clone(),
+            (None, None) => "case".to_string(),
+        },
+        "arm" => {
+            let def = oc
+                .construct
+                .as_ref()
+                .and_then(|c| c.definition.as_deref())
+                .unwrap_or("arm");
+            match oc.part {
+                Some(part) => format!("{def}#{part}"),
+                None => def.to_string(),
+            }
+        }
+        "comparison" => {
+            let def = oc
+                .construct
+                .as_ref()
+                .and_then(|c| c.definition.as_deref())
+                .unwrap_or("comparison");
+            let idx = oc.construct.as_ref().and_then(|c| c.construct);
+            let head = match idx {
+                Some(n) => format!("{def}#{n}"),
+                None => def.to_string(),
+            };
+            match &oc.outcome {
+                Some(val) => format!("{head}={val}"),
+                None => head,
+            }
+        }
+        other => other.to_string(),
+    }
+}
+
+fn extract_boundary_distinction(
+    subject: Option<&str>,
+    obligation_id: Option<&Value>,
+) -> (String, String) {
+    if let Some(s) = subject
+        && let Some((lhs, rhs)) = s.split_once(" / ")
+    {
+        return (lhs.trim().to_string(), rhs.trim().to_string());
+    }
+    let boundary = subject.unwrap_or_default().to_string();
+    let alternative = obligation_id
+        .and_then(|v| v.get("direction"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    (boundary, alternative)
+}
+
+fn extract_derived_tilt(
+    subject: Option<&str>,
+    obligation_id: Option<&Value>,
+) -> (String, String) {
+    let ob_pos = obligation_id
+        .and_then(|v| v.get("position"))
+        .and_then(|v| v.as_str());
+    if let Some(s) = subject
+        && let Some((expr, pos)) = s.rsplit_once(" / ")
+    {
+        let position = ob_pos.unwrap_or(pos.trim()).to_string();
+        return (position, expr.trim().to_string());
+    }
+    let position = ob_pos.unwrap_or_default().to_string();
+    let expression = subject.unwrap_or_default().to_string();
+    (position, expression)
+}
+
+fn extract_pair_classes(
+    obligation_id: Option<&Value>,
+    behavior_name: &str,
+    subject: Option<&str>,
+) -> Vec<String> {
+    if let Some(arr) = obligation_id
+        .and_then(|v| v.get("classes"))
+        .and_then(|v| v.as_array())
+    {
+        let items: Vec<String> = arr
+            .iter()
+            .filter_map(|c| {
+                let axis = c
+                    .get("axis")
+                    .and_then(|v| v.as_str())
+                    .map(|a| strip_behavior_prefix(a, Some(behavior_name)));
+                let class_name = c.get("class").and_then(|v| v.as_str());
+                match (axis, class_name) {
+                    (Some(a), Some(cls)) => Some(format!("{a}={cls}")),
+                    (None, Some(cls)) => Some(cls.to_string()),
+                    (Some(a), None) => Some(a.to_string()),
+                    (None, None) => None,
+                }
+            })
+            .collect();
+        if !items.is_empty() {
+            return items;
+        }
+    }
+    subject.map(|s| vec![s.to_string()]).unwrap_or_default()
 }
 
 fn extract_boundary_details(
@@ -702,11 +1045,11 @@ fn parse_exclusion_axis_and_bound<'a>(
     ("value", level_at.unwrap_or("?"))
 }
 
-fn convert_kept_open(raw: &RawKeptOpen) -> KeptOpen {
+fn convert_kept_open(raw: &RawKeptOpen, sources: &BTreeMap<String, String>) -> KeptOpen {
     let about = raw
         .about
         .as_ref()
-        .map(format_kept_open_about)
+        .map(|v| format_kept_open_about(v, sources))
         .unwrap_or_default();
     KeptOpen {
         kind: raw.kind.clone(),
@@ -714,13 +1057,23 @@ fn convert_kept_open(raw: &RawKeptOpen) -> KeptOpen {
     }
 }
 
-fn format_kept_open_about(value: &Value) -> String {
+fn format_kept_open_about(value: &Value, sources: &BTreeMap<String, String>) -> String {
     let Some(obj) = value.as_object() else {
         return value.to_string();
     };
     let kind = obj.get("kind").and_then(|v| v.as_str()).unwrap_or("");
     let behavior = obj.get("behavior").and_then(|v| v.as_str());
     let name = obj.get("name").and_then(|v| v.as_str());
+
+    if kind == "source"
+        && let Some(source_id) = obj.get("source").and_then(|v| v.as_str())
+    {
+        let display = sources
+            .get(source_id)
+            .map(|s| s.as_str())
+            .unwrap_or(source_id);
+        return format!("source {display}");
+    }
 
     if kind == "point"
         && let Some(ob) = obj.get("obligationId")

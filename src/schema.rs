@@ -126,12 +126,78 @@ pub struct RawBehavior {
     #[serde(rename = "rowObligations")]
     pub row_obligations: Vec<RawRowObligation>,
     pub status: String,
+    pub weakening: Vec<String>,
     pub signature: Option<RawSignature>,
     pub partition: Option<RawPartition>,
     pub branch: Option<RawBranch>,
     pub decision: Option<RawDecision>,
+    pub interaction: Option<RawInteraction>,
     pub replacement: Option<RawReplacement>,
+    #[serde(rename = "toBeChangedFirst")]
+    pub to_be_changed_first: Option<RawToBeChangedFirst>,
     pub findings: Vec<RawFinding>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteraction {
+    pub obligations: Vec<RawInteractionObligation>,
+    pub groups: Vec<RawInteractionGroup>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteractionObligation {
+    pub made: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteractionGroup {
+    pub group: usize,
+    pub factors: Vec<RawInteractionFactor>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteractionFactor {
+    pub outcomes: Vec<Vec<RawInteractionOutcome>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteractionOutcome {
+    pub kind: String,
+    pub at: Option<String>,
+    pub outcome: Option<String>,
+    pub part: Option<usize>,
+    pub construct: Option<RawInteractionConstruct>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteractionConstruct {
+    pub module: Option<String>,
+    pub definition: Option<String>,
+    pub construct: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawToBeChangedFirst {
+    pub figures: Vec<String>,
+    #[serde(rename = "helpersAppliedToEachElement")]
+    pub helpers_applied_to_each_element: Vec<RawHelperApplied>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawHelperApplied {
+    pub helper: String,
+    #[serde(rename = "applicationsAtMost")]
+    pub applications_at_most: Option<usize>,
+    #[serde(rename = "calledInside")]
+    pub called_inside: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -226,8 +292,17 @@ pub struct RawFinding {
     pub subject: Option<String>,
     #[serde(rename = "obligationId")]
     pub obligation_id: Option<Value>,
+    pub pattern: Option<RawInteractionPattern>,
+    pub combinations: Option<usize>,
     pub code: Option<String>,
     pub at: Option<RawLocation>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawInteractionPattern {
+    pub group: usize,
+    pub fixed: Vec<Option<usize>>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
