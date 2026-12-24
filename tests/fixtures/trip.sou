@@ -1,0 +1,22 @@
+module example.trip exposing (Amount, TravelRequest, Approved, NeedsPreApproval, submit)
+
+data Amount = Int
+    invariant value >= 0
+
+data TravelRequest =
+    { plannedCost: Amount
+    }
+
+data Approved
+data NeedsPreApproval
+
+behavior submit : (request: TravelRequest) -> Approved | NeedsPreApproval
+
+let submit (request) = {
+    guard request.plannedCost.value <= 100000 else NeedsPreApproval
+    Approved
+}
+
+example submit
+    | "within limit" : (TravelRequest { plannedCost = Amount(50000) }) -> Approved
+    | "over limit"   : (TravelRequest { plannedCost = Amount(150000) }) -> NeedsPreApproval

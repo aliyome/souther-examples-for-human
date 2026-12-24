@@ -1,0 +1,555 @@
+{
+  "schemaVersion" : 28,
+  "compilerVersion" : "0.5.1",
+  "status" : "partial",
+  "weakening" : [ "observation_absent", "body_not_in_evaluation" ],
+  "adequacy" : "undetermined",
+  "keptOpenBy" : [ {
+    "kind" : "observation_absent",
+    "about" : {
+      "kind" : "row",
+      "behavior" : "submit",
+      "source" : "0",
+      "name" : "over limit"
+    },
+    "runSensitivity" : "unaffected"
+  }, {
+    "kind" : "observation_absent",
+    "about" : {
+      "kind" : "row",
+      "behavior" : "submit",
+      "source" : "0",
+      "name" : "within limit"
+    },
+    "runSensitivity" : "unaffected"
+  }, {
+    "kind" : "body_not_in_evaluation",
+    "about" : {
+      "kind" : "behavior",
+      "behavior" : "submit"
+    },
+    "runSensitivity" : "unaffected"
+  } ],
+  "modules" : [ {
+    "module" : "example.trip",
+    "status" : "partial",
+    "weakening" : [ "observation_absent", "body_not_in_evaluation" ],
+    "incompleteness" : [ {
+      "code" : "observation_absent",
+      "scope" : "row",
+      "subject" : "submit/0/over limit",
+      "at" : {
+        "sourceId" : "0",
+        "line" : 23,
+        "column" : 7,
+        "writtenAt" : {
+          "kind" : "here"
+        }
+      }
+    }, {
+      "code" : "observation_absent",
+      "scope" : "row",
+      "subject" : "submit/0/within limit",
+      "at" : {
+        "sourceId" : "0",
+        "line" : 22,
+        "column" : 7,
+        "writtenAt" : {
+          "kind" : "here"
+        }
+      }
+    } ],
+    "declarations" : [ {
+      "owners" : [ {
+        "kind" : "declared",
+        "module" : "example.trip",
+        "name" : "Amount"
+      } ],
+      "name" : "Amount",
+      "obligations" : [ {
+        "obligationId" : {
+          "line" : {
+            "which" : {
+              "kind" : "part",
+              "rule" : {
+                "kind" : "invariant",
+                "declaredIn" : "example.trip",
+                "declaredOn" : "Amount",
+                "clause" : 0
+              },
+              "part" : 0,
+              "line" : {
+                "kind" : "statement",
+                "statement" : 0
+              }
+            },
+            "facts" : {
+              "valueBelongsBelow" : false,
+              "holdsAtTheValue" : true,
+              "singles" : false
+            },
+            "narrowedWithin" : [ ]
+          },
+          "level" : {
+            "kind" : "on_a_carrier",
+            "carrier" : {
+              "kind" : "whole"
+            },
+            "at" : "0"
+          },
+          "location" : {
+            "kind" : "at_the_line"
+          }
+        },
+        "point" : "on",
+        "rule" : "invariant Amount #1",
+        "ruleId" : {
+          "kind" : "invariant",
+          "declaredIn" : "example.trip",
+          "declaredOn" : "Amount",
+          "clause" : 0
+        },
+        "relation" : "=",
+        "axis" : "value",
+        "against" : "0",
+        "knownWritable" : true,
+        "writableBecause" : [ "it_is_proved" ],
+        "status" : "partial",
+        "weakening" : [ "observation_absent" ],
+        "hit" : false,
+        "disposition" : "undecided",
+        "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+        "readings" : [ {
+          "behavior" : "submit",
+          "axis" : "submit/request.plannedCost",
+          "relation" : "=",
+          "against" : "0",
+          "status" : "partial",
+          "weakening" : [ "observation_absent" ],
+          "hit" : false
+        } ]
+      }, {
+        "obligationId" : {
+          "line" : {
+            "which" : {
+              "kind" : "part",
+              "rule" : {
+                "kind" : "invariant",
+                "declaredIn" : "example.trip",
+                "declaredOn" : "Amount",
+                "clause" : 0
+              },
+              "part" : 0,
+              "line" : {
+                "kind" : "statement",
+                "statement" : 0
+              }
+            },
+            "facts" : {
+              "valueBelongsBelow" : false,
+              "holdsAtTheValue" : true,
+              "singles" : false
+            },
+            "narrowedWithin" : [ ]
+          },
+          "level" : {
+            "kind" : "on_a_carrier",
+            "carrier" : {
+              "kind" : "whole"
+            },
+            "at" : "0"
+          },
+          "location" : {
+            "kind" : "in_the_region",
+            "side" : "above"
+          },
+          "stops" : {
+            "kind" : "at_the_order_end",
+            "towards" : "above"
+          }
+        },
+        "point" : "in",
+        "rule" : "invariant Amount #1",
+        "ruleId" : {
+          "kind" : "invariant",
+          "declaredIn" : "example.trip",
+          "declaredOn" : "Amount",
+          "clause" : 0
+        },
+        "relation" : "in",
+        "axis" : "value",
+        "against" : "0 < value",
+        "knownWritable" : true,
+        "writableBecause" : [ "it_is_proved" ],
+        "status" : "partial",
+        "weakening" : [ "observation_absent" ],
+        "hit" : false,
+        "disposition" : "undecided",
+        "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+        "readings" : [ {
+          "behavior" : "submit",
+          "axis" : "submit/request.plannedCost",
+          "relation" : "in",
+          "against" : "0 < request.plannedCost",
+          "status" : "partial",
+          "weakening" : [ "observation_absent" ],
+          "hit" : false
+        } ]
+      } ],
+      "findings" : [ ],
+      "lines" : [ {
+        "lineId" : {
+          "line" : {
+            "which" : {
+              "kind" : "part",
+              "rule" : {
+                "kind" : "invariant",
+                "declaredIn" : "example.trip",
+                "declaredOn" : "Amount",
+                "clause" : 0
+              },
+              "part" : 0,
+              "line" : {
+                "kind" : "statement",
+                "statement" : 0
+              }
+            },
+            "facts" : {
+              "valueBelongsBelow" : false,
+              "holdsAtTheValue" : true,
+              "singles" : false
+            },
+            "narrowedWithin" : [ ]
+          },
+          "level" : {
+            "kind" : "on_a_carrier",
+            "carrier" : {
+              "kind" : "whole"
+            },
+            "at" : "0"
+          }
+        },
+        "ruleId" : {
+          "kind" : "invariant",
+          "declaredIn" : "example.trip",
+          "declaredOn" : "Amount",
+          "clause" : 0
+        },
+        "label" : "value = 0",
+        "noPoint" : [ ]
+      } ],
+      "excluded" : [ {
+        "pointId" : {
+          "line" : {
+            "which" : {
+              "kind" : "part",
+              "rule" : {
+                "kind" : "invariant",
+                "declaredIn" : "example.trip",
+                "declaredOn" : "Amount",
+                "clause" : 0
+              },
+              "part" : 0,
+              "line" : {
+                "kind" : "statement",
+                "statement" : 0
+              }
+            },
+            "facts" : {
+              "valueBelongsBelow" : false,
+              "holdsAtTheValue" : true,
+              "singles" : false
+            },
+            "narrowedWithin" : [ ]
+          },
+          "level" : {
+            "kind" : "on_a_carrier",
+            "carrier" : {
+              "kind" : "whole"
+            },
+            "at" : "0"
+          },
+          "location" : {
+            "kind" : "beside_the_line",
+            "side" : "below"
+          },
+          "stops" : [ ]
+        },
+        "point" : "off",
+        "ruleId" : {
+          "kind" : "invariant",
+          "declaredIn" : "example.trip",
+          "declaredOn" : "Amount",
+          "clause" : 0
+        },
+        "label" : "value = 0",
+        "notOwed" : "no_value_can_stand_there"
+      }, {
+        "pointId" : {
+          "line" : {
+            "which" : {
+              "kind" : "part",
+              "rule" : {
+                "kind" : "invariant",
+                "declaredIn" : "example.trip",
+                "declaredOn" : "Amount",
+                "clause" : 0
+              },
+              "part" : 0,
+              "line" : {
+                "kind" : "statement",
+                "statement" : 0
+              }
+            },
+            "facts" : {
+              "valueBelongsBelow" : false,
+              "holdsAtTheValue" : true,
+              "singles" : false
+            },
+            "narrowedWithin" : [ ]
+          },
+          "level" : {
+            "kind" : "on_a_carrier",
+            "carrier" : {
+              "kind" : "whole"
+            },
+            "at" : "0"
+          },
+          "location" : {
+            "kind" : "in_the_region",
+            "side" : "below"
+          },
+          "stops" : [ ]
+        },
+        "point" : "out",
+        "ruleId" : {
+          "kind" : "invariant",
+          "declaredIn" : "example.trip",
+          "declaredOn" : "Amount",
+          "clause" : 0
+        },
+        "label" : "value = 0",
+        "notOwed" : "no_value_can_stand_there"
+      } ]
+    } ],
+    "behaviors" : [ {
+      "name" : "submit",
+      "implementation" : "implemented",
+      "rowObligations" : [ {
+        "obligationId" : {
+          "behavior" : "submit",
+          "source" : "0",
+          "name" : "within limit"
+        },
+        "at" : {
+          "sourceId" : "0",
+          "line" : 22,
+          "column" : 7,
+          "writtenAt" : {
+            "kind" : "here"
+          }
+        },
+        "disposition" : "met"
+      }, {
+        "obligationId" : {
+          "behavior" : "submit",
+          "source" : "0",
+          "name" : "over limit"
+        },
+        "at" : {
+          "sourceId" : "0",
+          "line" : 23,
+          "column" : 7,
+          "writtenAt" : {
+            "kind" : "here"
+          }
+        },
+        "disposition" : "met"
+      } ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "partial",
+      "weakening" : [ "observation_absent", "body_not_in_evaluation" ],
+      "signature" : {
+        "status" : "partial",
+        "weakening" : [ "observation_absent" ],
+        "output" : {
+          "declared" : [ "Approved", "NeedsPreApproval" ],
+          "obligations" : [ {
+            "obligationId" : {
+              "behavior" : "submit",
+              "case" : "Approved"
+            }
+          }, {
+            "obligationId" : {
+              "behavior" : "submit",
+              "case" : "NeedsPreApproval"
+            }
+          } ],
+          "status" : "partial",
+          "weakening" : [ "observation_absent" ],
+          "specified" : [ ],
+          "observed" : [ ],
+          "verified" : [ ],
+          "unclassifiedRows" : 0
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "body_was_not_read",
+          "weakening" : [ "body_not_in_evaluation" ]
+        },
+        "boundariesMeasure" : {
+          "status" : "partial",
+          "weakening" : [ "body_not_in_evaluation" ]
+        },
+        "axes" : [ ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ {
+          "besides" : [ ],
+          "lineId" : {
+            "target" : {
+              "behavior" : "submit",
+              "quantity" : {
+                "shape" : "at_value",
+                "terms" : [ {
+                  "term" : {
+                    "kind" : "value",
+                    "position" : "request.plannedCost"
+                  },
+                  "orders" : {
+                    "observed" : {
+                      "kind" : "whole"
+                    },
+                    "answered" : {
+                      "kind" : "whole"
+                    }
+                  },
+                  "coefficient" : "1"
+                } ]
+              },
+              "level" : {
+                "kind" : "on_a_carrier",
+                "carrier" : {
+                  "kind" : "whole"
+                },
+                "at" : "0"
+              }
+            },
+            "line" : {
+              "which" : {
+                "kind" : "part",
+                "rule" : {
+                  "kind" : "invariant",
+                  "declaredIn" : "example.trip",
+                  "declaredOn" : "Amount",
+                  "clause" : 0
+                },
+                "part" : 0,
+                "line" : {
+                  "kind" : "statement",
+                  "statement" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : false,
+                "holdsAtTheValue" : true,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            }
+          },
+          "axis" : "submit/request.plannedCost",
+          "origin" : "invariant Amount #1",
+          "kind" : "at_value",
+          "value" : "0",
+          "items" : [ {
+            "point" : "on",
+            "location" : {
+              "kind" : "at_the_line"
+            },
+            "relation" : "=",
+            "against" : "0",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved" ],
+            "status" : "partial",
+            "weakening" : [ "observation_absent" ],
+            "hit" : false
+          }, {
+            "point" : "off",
+            "location" : {
+              "kind" : "beside_the_line",
+              "side" : "below"
+            },
+            "notOwed" : "no_value_can_stand_there",
+            "stops" : [ ]
+          }, {
+            "point" : "in",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            },
+            "relation" : "in",
+            "against" : "0 < request.plannedCost",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved" ],
+            "status" : "partial",
+            "weakening" : [ "observation_absent" ],
+            "hit" : false
+          }, {
+            "point" : "out",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            },
+            "notOwed" : "no_value_can_stand_there",
+            "stops" : [ ]
+          } ]
+        } ],
+        "obligations" : [ ],
+        "notDerivable" : [ ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "body_was_not_read",
+        "weakening" : [ "body_not_in_evaluation" ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "body_was_not_read",
+        "weakening" : [ "body_not_in_evaluation" ]
+      },
+      "findings" : [ {
+        "kind" : "output_case_unspecified",
+        "disposition" : "undecided",
+        "subject" : "Approved",
+        "obligationId" : {
+          "behavior" : "submit",
+          "case" : "Approved"
+        },
+        "code" : "E1913"
+      }, {
+        "kind" : "output_case_unspecified",
+        "disposition" : "undecided",
+        "subject" : "NeedsPreApproval",
+        "obligationId" : {
+          "behavior" : "submit",
+          "case" : "NeedsPreApproval"
+        },
+        "code" : "E1913"
+      } ]
+    } ]
+  } ],
+  "sources" : {
+    "0" : "trip.sou"
+  }
+}
