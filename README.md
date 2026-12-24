@@ -1,19 +1,3 @@
----
-type: Reference
-description: souther examples の JSON 出力を人間向けおよび省トークン形式で表示する Rust 製 CLI souther-ex の利用ガイド。
-tags: [souther, cli, rust]
-generated:
-  by: "antigravity/gemini-neon-medium"
-  at: "2026-12-24T05:51:00Z"
-sources:
-  - id: cli-src
-    resource: /src/cli.rs
-    title: souther-ex CLI オプション定義
-  - id: mise-config
-    resource: /mise.toml
-    title: mise ツール・タスク定義
----
-
 # souther-ex
 
 `souther examples --format json` の出力を、人間が読みやすい診断レイアウト（デフォルト）と AI エージェント・CI 向けの省トークン形式（`--compact`）で描画する Rust 製 CLI です。[^cli-src]
