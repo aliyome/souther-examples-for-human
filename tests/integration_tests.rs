@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use souther_ex::cli::{self, CliAction, ColorMode, InputMode, OutputMode};
-use souther_ex::model::{Adequacy, BoundaryPoint, GapKind, Report, ReportStatus};
+use souther_ex::model::{
+    Adequacy, AdequacyGateFailure, BoundaryPoint, GapKind, Report, ReportStatus,
+};
 use souther_ex::render;
 use souther_ex::schema::RawReport;
 use souther_ex::source::SourceResolver;
@@ -311,6 +313,7 @@ fn cli引数パースとno_color判定を検証する() {
         CliAction::Run(cfg) => {
             assert_eq!(cfg.output_mode, OutputMode::Compact);
             assert_eq!(cfg.color_mode, ColorMode::Auto);
+            assert!(!cfg.require_adequate);
             assert_eq!(
                 cfg.input_mode,
                 InputMode::RunSouther(vec![
@@ -324,6 +327,29 @@ fn cli引数パースとno_color判定を検証する() {
         }
         other => panic!("unexpected action: {other:?}"),
     }
+
+    // --require-adequate は souther へパススルーされずフラグとして保持される
+    let action = cli::parse_args(["--require-adequate", "--strict", "src/trip.sou"], true).unwrap();
+    match action {
+        CliAction::Run(cfg) => {
+            assert!(cfg.require_adequate);
+            assert_eq!(
+                cfg.input_mode,
+                InputMode::RunSouther(vec!["--strict".to_string(), "src/trip.sou".to_string()])
+            );
+        }
+        other => panic!("unexpected action: {other:?}"),
+    }
+
+    // stdin パイプ入力で --require-adequate のみ指定しても Stdin モードになる
+    let action = cli::parse_args(["--require-adequate"], false).unwrap();
+    assert!(matches!(
+        action,
+        CliAction::Run(cfg) if cfg.input_mode == InputMode::Stdin && cfg.require_adequate
+    ));
+
+    // ヘルプテキストに --require-adequate が含まれる
+    assert!(cli::help_text().contains("--require-adequate"));
 
     // --color=always / --color never
     let action = cli::parse_args(["--color=always", "a.sou"], true).unwrap();
@@ -701,4 +727,337 @@ fn undecidedと無条件ルールとsource参照kept_open_byを描画できる()
     assert!(err_human.contains("observation_absent: source invoicing.sou"));
     let err_compact = render::compact::render(&err_report, &err_resolver, "invoicing.sou");
     assert!(err_compact.contains("? observation_absent source invoicing.sou"));
+}
+
+/// `--require-adequate` のゲート判定が adequacy・partition.axes・partition.pairs・reported finding の条件を正しく評価すること。
+#[test]
+fn require_adequateのゲート判定ロジックを各条件で検証する() {
+    // 1. satisfied かつ use: "not_read" の軸のみ未カバー・partition_not_derivable あり → ゲート通過
+    let pass_json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "satisfied",
+        "modules": [{
+            "module": "example.ok",
+            "status": "complete",
+            "behaviors": [{
+                "name": "cancel",
+                "rows": 2,
+                "status": "complete",
+                "partition": {
+                    "axes": [
+                        {
+                            "axis": "cancel/order.status",
+                            "path": "order.status",
+                            "use": "read",
+                            "classes": ["Open", "Closed"],
+                            "covered": ["Closed", "Open"]
+                        },
+                        {
+                            "axis": "cancel/order.note",
+                            "path": "order.note",
+                            "use": "not_read",
+                            "classes": ["None", "Some"],
+                            "covered": ["None"]
+                        }
+                    ],
+                    "pairs": {
+                        "total": 2,
+                        "covered": 2,
+                        "unknown": 0,
+                        "between": [
+                            { "one": "cancel/a", "other": "cancel/b", "total": 2, "covered": 2, "unknown": 0 }
+                        ]
+                    }
+                },
+                "findings": [
+                    {
+                        "kind": "partition_not_derivable",
+                        "disposition": "reported",
+                        "subject": "order.note@Some"
+                    },
+                    {
+                        "kind": "partition_not_read",
+                        "disposition": "reported",
+                        "subject": "order.status"
+                    }
+                ]
+            }]
+        }],
+        "sources": { "0": "ok.sou" }
+    }"#;
+    let pass_report = Report::from_raw(serde_json::from_str(pass_json).unwrap());
+    assert!(pass_report.adequacy_gate_failures().is_empty());
+    assert!(pass_report.format_adequacy_gate_failures().is_none());
+
+    // 2. undetermined（trip_partial.json）→ NotAdequate で失敗
+    let partial_report = load_report("trip_partial.json");
+    let partial_failures = partial_report.adequacy_gate_failures();
+    assert_eq!(
+        partial_failures,
+        vec![AdequacyGateFailure::NotAdequate {
+            adequacy: Adequacy::Undetermined,
+        }]
+    );
+    let partial_msg = partial_report.format_adequacy_gate_failures().unwrap();
+    assert!(partial_msg.contains("souther-ex: --require-adequate failed:"));
+    assert!(partial_msg.contains("adequacy is undetermined (3 open)"));
+
+    // 3. adequacy == satisfied でも read / not_known / use 未指定の partition.axes と partition.pairs に未カバーがあれば失敗
+    let uncovered_json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "satisfied",
+        "modules": [{
+            "module": "example.part",
+            "status": "complete",
+            "behaviors": [{
+                "name": "calc",
+                "rows": 3,
+                "status": "complete",
+                "partition": {
+                    "axes": [
+                        {
+                            "axis": "calc/tier",
+                            "path": "tier",
+                            "use": "read",
+                            "classes": ["Standard", "Gold"],
+                            "covered": ["Standard"]
+                        },
+                        {
+                            "axis": "calc/region",
+                            "path": "region",
+                            "use": "not_known",
+                            "classes": ["Domestic", "Overseas"],
+                            "covered": ["Domestic"]
+                        },
+                        {
+                            "axis": "calc/channel",
+                            "classes": ["Web", "Store"],
+                            "covered": ["Web"]
+                        },
+                        {
+                            "axis": "calc/unused",
+                            "path": "unused",
+                            "use": "not_read",
+                            "classes": ["X", "Y"],
+                            "covered": ["X"]
+                        }
+                    ],
+                    "pairs": {
+                        "total": 6,
+                        "covered": 3,
+                        "unknown": 3,
+                        "between": [
+                            { "one": "calc/tier", "other": "calc/region", "total": 6, "covered": 3, "unknown": 3 }
+                        ]
+                    }
+                },
+                "findings": [
+                    {
+                        "kind": "axis_class_uncovered",
+                        "disposition": "reported",
+                        "subject": "Gold (at tier)",
+                        "obligationId": { "axis": "calc/tier", "class": "Gold" }
+                    },
+                    {
+                        "kind": "pair_uncovered",
+                        "disposition": "reported",
+                        "subject": "calc",
+                        "obligationId": {
+                            "behavior": "calc",
+                            "classes": [
+                                { "axis": "calc/tier", "class": "Gold" },
+                                { "axis": "calc/region", "class": "Overseas" }
+                            ]
+                        }
+                    }
+                ]
+            }]
+        }],
+        "sources": { "0": "part.sou" }
+    }"#;
+    let uncovered_report = Report::from_raw(serde_json::from_str(uncovered_json).unwrap());
+    let failures = uncovered_report.adequacy_gate_failures();
+    // unused (not_read) は除外され、重複する reported axis_class_uncovered (tier=Gold) も重複排除される
+    assert_eq!(failures.len(), 5);
+    let msg = uncovered_report.format_adequacy_gate_failures().unwrap();
+    assert!(msg.contains("calc: uncovered partition axis tier (Gold)"));
+    assert!(msg.contains("calc: uncovered partition axis region (Overseas)"));
+    assert!(msg.contains("calc: uncovered partition axis channel (Store)"));
+    assert!(!msg.contains("unused"));
+    assert!(msg.contains("calc: uncovered partition pairs 3/6 (tier x region: 3/6)"));
+    assert!(msg.contains("calc: reported pair_uncovered tier=Gold x region=Overseas"));
+    assert!(!msg.contains("reported axis_class_uncovered"));
+
+    // 4. partition が空でも reported の axis_class_uncovered があれば検出される
+    let reported_only_json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "satisfied",
+        "modules": [{
+            "module": "example.rep",
+            "status": "complete",
+            "behaviors": [{
+                "name": "eval",
+                "rows": 1,
+                "status": "complete",
+                "findings": [
+                    {
+                        "kind": "axis_class_uncovered",
+                        "disposition": "reported",
+                        "subject": "Overseas (at region)",
+                        "obligationId": { "axis": "eval/region", "class": "Overseas" }
+                    }
+                ]
+            }]
+        }],
+        "sources": {}
+    }"#;
+    let rep_report = Report::from_raw(serde_json::from_str(reported_only_json).unwrap());
+    let rep_msg = rep_report.format_adequacy_gate_failures().unwrap();
+    assert!(rep_msg.contains("eval: reported axis_class_uncovered region=Overseas"));
+}
+
+/// `--require-adequate` を指定した CLI 実行（ラッパーおよび stdin パイプ）で終了コードと stderr 出力を検証する。
+#[test]
+fn require_adequateオプションの終了コードとstderr出力を検証する() {
+    let bin = env!("CARGO_BIN_EXE_souther-ex");
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "souther-ex-gate-test-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    // 1. souther --strict が undetermined で終了コード 0 を返すケース
+    let undet_script = tmp_dir.join("fake_souther_undet.sh");
+    let partial_json_path = fixture_path("trip_partial.json");
+    std::fs::write(
+        &undet_script,
+        format!("#!/bin/sh\ncat '{}'\nexit 0\n", partial_json_path.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&undet_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // --require-adequate なしなら souther の終了コード 0 をそのまま返す
+    let without_flag = Command::new(bin)
+        .env("SOUTHER_BIN", &undet_script)
+        .args(["--compact", "--strict", "trip.sou"])
+        .output()
+        .unwrap();
+    assert_eq!(without_flag.status.code(), Some(0));
+    assert!(String::from_utf8(without_flag.stderr).unwrap().is_empty());
+
+    // --require-adequate ありなら終了コード 1、通常レポートは stdout に維持し stderr に理由を出す
+    let with_flag = Command::new(bin)
+        .env("SOUTHER_BIN", &undet_script)
+        .args(["--require-adequate", "--compact", "--strict", "trip.sou"])
+        .output()
+        .unwrap();
+    assert_eq!(with_flag.status.code(), Some(1));
+    let stdout = String::from_utf8(with_flag.stdout).unwrap();
+    let stderr = String::from_utf8(with_flag.stderr).unwrap();
+    assert!(stdout.starts_with("trip.sou: undetermined (3 open)\n"));
+    assert!(stderr.contains("souther-ex: --require-adequate failed:"));
+    assert!(stderr.contains("adequacy is undetermined (3 open)"));
+
+    // 2. stdin パイプで adequacy == satisfied + 未カバーの partition.pairs があるケース → 終了コード 1
+    let pairs_json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "satisfied",
+        "modules": [{
+            "module": "example.pairs",
+            "status": "complete",
+            "behaviors": [{
+                "name": "calc",
+                "rows": 2,
+                "status": "complete",
+                "partition": {
+                    "axes": [
+                        { "axis": "calc/a", "path": "a", "use": "read", "classes": ["A1", "A2"], "covered": ["A1", "A2"] },
+                        { "axis": "calc/b", "path": "b", "use": "read", "classes": ["B1", "B2"], "covered": ["B1", "B2"] }
+                    ],
+                    "pairs": {
+                        "total": 4,
+                        "covered": 2,
+                        "unknown": 2,
+                        "between": [
+                            { "one": "calc/a", "other": "calc/b", "total": 4, "covered": 2, "unknown": 2 }
+                        ]
+                    }
+                },
+                "findings": []
+            }]
+        }],
+        "sources": { "0": "pairs.sou" }
+    }"#;
+    let mut child = Command::new(bin)
+        .args(["--require-adequate", "--compact"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(pairs_json.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stdout, "pairs.sou: adequate (0 gaps)\n");
+    assert!(stderr.contains("calc: uncovered partition pairs 2/4 (a x b: 2/4)"));
+
+    // 3. stdin パイプで adequacy == satisfied かつ not_read 軸のみ未カバー → 終了コード 0
+    let ok_json = r#"{
+        "schemaVersion": 28,
+        "status": "complete",
+        "adequacy": "satisfied",
+        "modules": [{
+            "module": "example.ok",
+            "status": "complete",
+            "behaviors": [{
+                "name": "cancel",
+                "rows": 2,
+                "status": "complete",
+                "partition": {
+                    "axes": [
+                        { "axis": "cancel/status", "path": "status", "use": "read", "classes": ["Open", "Closed"], "covered": ["Open", "Closed"] },
+                        { "axis": "cancel/note", "path": "note", "use": "not_read", "classes": ["None", "Some"], "covered": ["None"] }
+                    ],
+                    "pairs": { "total": 0, "covered": 0, "unknown": 0, "between": [] }
+                },
+                "findings": [
+                    { "kind": "partition_not_derivable", "disposition": "reported", "subject": "note@Some" }
+                ]
+            }]
+        }],
+        "sources": { "0": "ok.sou" }
+    }"#;
+    let mut child = Command::new(bin)
+        .args(["--require-adequate", "--compact"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(ok_json.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "ok.sou: adequate (0 gaps)\n"
+    );
+    assert!(String::from_utf8(output.stderr).unwrap().is_empty());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }

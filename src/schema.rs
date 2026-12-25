@@ -226,6 +226,7 @@ pub struct RawSignatureOutput {
 pub struct RawPartition {
     pub axes: Vec<RawAxis>,
     pub obligations: Vec<RawBoundaryObligation>,
+    pub pairs: Option<RawPairs>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -233,8 +234,31 @@ pub struct RawPartition {
 pub struct RawAxis {
     pub axis: Option<String>,
     pub path: Option<String>,
+    #[serde(rename = "use")]
+    pub use_kind: Option<String>,
+    pub status: Option<String>,
     pub classes: Vec<String>,
     pub covered: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawPairs {
+    pub total: usize,
+    pub covered: usize,
+    pub unknown: usize,
+    pub status: Option<String>,
+    pub between: Vec<RawPairBetween>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawPairBetween {
+    pub one: Option<String>,
+    pub other: Option<String>,
+    pub total: usize,
+    pub covered: usize,
+    pub unknown: usize,
 }
 
 #[derive(Debug, Default, Deserialize)]

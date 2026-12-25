@@ -25,6 +25,7 @@ pub enum InputMode {
 pub struct CliConfig {
     pub output_mode: OutputMode,
     pub color_mode: ColorMode,
+    pub require_adequate: bool,
     pub input_mode: InputMode,
     pub sou_paths: Vec<PathBuf>,
 }
@@ -73,6 +74,7 @@ where
 {
     let mut output_mode = OutputMode::Human;
     let mut color_mode = ColorMode::Auto;
+    let mut require_adequate = false;
     let mut passthrough = Vec::new();
     let mut iter = args.into_iter().map(Into::into);
 
@@ -81,6 +83,7 @@ where
             "-h" | "--help" => return Ok(CliAction::Help),
             "-V" | "--version" => return Ok(CliAction::Version),
             "--compact" => output_mode = OutputMode::Compact,
+            "--require-adequate" => require_adequate = true,
             "--color" => {
                 let value = iter
                     .next()
@@ -128,6 +131,7 @@ where
     Ok(CliAction::Run(CliConfig {
         output_mode,
         color_mode,
+        require_adequate,
         input_mode,
         sou_paths,
     }))
@@ -162,6 +166,8 @@ USAGE:
 
 OPTIONS:
     --compact                  Token-efficient plain text output (1 line per gap, no ANSI)
+    --require-adequate         Exit non-zero unless adequacy is satisfied with no uncovered
+                               partition axes/pairs
     --color <auto|always|never>
                                Control ANSI color output (default: auto; respects NO_COLOR)
     -h, --help                 Print help information

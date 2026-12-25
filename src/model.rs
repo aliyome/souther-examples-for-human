@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::schema::{
-    RawBehavior, RawBoundaryObligation, RawBranchObligation, RawDeclaration, RawExclusion,
-    RawFinding, RawInteractionGroup, RawInteractionOutcome, RawKeptOpen, RawLocation, RawModule,
-    RawReport, RawToBeChangedFirst,
+    RawAxis, RawBehavior, RawBoundaryObligation, RawBranchObligation, RawDeclaration,
+    RawExclusion, RawFinding, RawInteractionGroup, RawInteractionOutcome, RawKeptOpen,
+    RawLocation, RawModule, RawPairs, RawReport, RawToBeChangedFirst,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,11 +192,60 @@ pub struct KeptOpen {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncoveredAxis {
+    pub axis: String,
+    pub uncovered_classes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncoveredPairBetween {
+    pub one: String,
+    pub other: String,
+    pub covered: usize,
+    pub total: usize,
+    pub unknown: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncoveredPairs {
+    pub covered: usize,
+    pub total: usize,
+    pub unknown: usize,
+    pub between: Vec<UncoveredPairBetween>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdequacyGateFailure {
+    NotAdequate {
+        adequacy: Adequacy,
+    },
+    UncoveredAxis {
+        owner: String,
+        axis: String,
+        uncovered_classes: Vec<String>,
+    },
+    UncoveredPairs {
+        owner: String,
+        covered: usize,
+        total: usize,
+        unknown: usize,
+        between: Vec<UncoveredPairBetween>,
+    },
+    ReportedPartitionGap {
+        owner: String,
+        gap: Gap,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BehaviorReport {
     pub name: String,
     pub rows: usize,
     pub gaps: Vec<Gap>,
     pub undecided: Vec<Gap>,
+    pub uncovered_axes: Vec<UncoveredAxis>,
+    pub uncovered_pairs: Option<UncoveredPairs>,
+    pub reported_partition_gaps: Vec<Gap>,
     pub checks: BehaviorChecks,
     pub weakening: Vec<String>,
     pub to_be_changed_first: Option<ToBeChangedFirst>,
@@ -298,6 +347,169 @@ impl Report {
     pub fn total_behaviors(&self) -> usize {
         self.modules.iter().map(|m| m.behaviors.len()).sum()
     }
+
+    /// `--require-adequate` ゲートに違反する理由を収集する。
+    /// 空であればゲート通過（adequacy == satisfied かつ未カバーの partition.axes / partition.pairs・
+    /// reported の axis_class_uncovered / pair_uncovered が 0 件）。
+    pub fn adequacy_gate_failures(&self) -> Vec<AdequacyGateFailure> {
+        let mut failures = Vec::new();
+
+        if self.adequacy != Adequacy::Satisfied {
+            failures.push(AdequacyGateFailure::NotAdequate {
+                adequacy: self.adequacy.clone(),
+            });
+        }
+
+        let multi_module = self.modules.len() > 1;
+        for module in &self.modules {
+            for behavior in &module.behaviors {
+                let owner = if multi_module && !module.name.is_empty() {
+                    format!("{}.{}", module.name, behavior.name)
+                } else {
+                    behavior.name.clone()
+                };
+
+                for ua in &behavior.uncovered_axes {
+                    failures.push(AdequacyGateFailure::UncoveredAxis {
+                        owner: owner.clone(),
+                        axis: ua.axis.clone(),
+                        uncovered_classes: ua.uncovered_classes.clone(),
+                    });
+                }
+
+                if let Some(up) = &behavior.uncovered_pairs {
+                    failures.push(AdequacyGateFailure::UncoveredPairs {
+                        owner: owner.clone(),
+                        covered: up.covered,
+                        total: up.total,
+                        unknown: up.unknown,
+                        between: up.between.clone(),
+                    });
+                }
+
+                for gap in &behavior.reported_partition_gaps {
+                    // 同じ (axis, class) がすでに uncovered_axes で列挙済みなら重複出力を避ける
+                    let already_listed = match &gap.kind {
+                        GapKind::AxisClassUncovered {
+                            axis: Some(axis_name),
+                            class_desc,
+                        } => behavior.uncovered_axes.iter().any(|ua| {
+                            ua.axis == *axis_name
+                                && ua.uncovered_classes.iter().any(|c| c == class_desc)
+                        }),
+                        _ => false,
+                    };
+                    if !already_listed {
+                        failures.push(AdequacyGateFailure::ReportedPartitionGap {
+                            owner: owner.clone(),
+                            gap: gap.clone(),
+                        });
+                    }
+                }
+            }
+        }
+
+        failures
+    }
+
+    /// `--require-adequate` 失敗時に stderr へ出力する簡潔な理由メッセージを整形する。
+    pub fn format_adequacy_gate_failures(&self) -> Option<String> {
+        let failures = self.adequacy_gate_failures();
+        if failures.is_empty() {
+            return None;
+        }
+
+        let mut lines = Vec::with_capacity(failures.len() + 1);
+        lines.push("souther-ex: --require-adequate failed:".to_string());
+        for failure in &failures {
+            lines.push(format!("  - {}", self.format_gate_failure(failure)));
+        }
+        Some(lines.join("\n"))
+    }
+
+    fn format_gate_failure(&self, failure: &AdequacyGateFailure) -> String {
+        match failure {
+            AdequacyGateFailure::NotAdequate { adequacy } => match adequacy {
+                Adequacy::Undetermined => {
+                    if self.kept_open_by.is_empty() {
+                        "adequacy is undetermined".to_string()
+                    } else {
+                        format!(
+                            "adequacy is undetermined ({} open)",
+                            self.kept_open_by.len()
+                        )
+                    }
+                }
+                Adequacy::NotSatisfied => {
+                    let gaps = self.total_gaps();
+                    if gaps == 0 {
+                        "adequacy is not_satisfied".to_string()
+                    } else if gaps == 1 {
+                        "adequacy is not_satisfied (1 gap)".to_string()
+                    } else {
+                        format!("adequacy is not_satisfied ({gaps} gaps)")
+                    }
+                }
+                Adequacy::Unknown(label) => format!("adequacy is {label}"),
+                Adequacy::Satisfied => "adequacy is satisfied".to_string(),
+            },
+            AdequacyGateFailure::UncoveredAxis {
+                owner,
+                axis,
+                uncovered_classes,
+            } => format!(
+                "{owner}: uncovered partition axis {axis} ({})",
+                uncovered_classes.join(", ")
+            ),
+            AdequacyGateFailure::UncoveredPairs {
+                owner,
+                covered,
+                total,
+                unknown,
+                between,
+            } => {
+                let between_str = between
+                    .iter()
+                    .map(|b| {
+                        if b.total == 0 && b.unknown > 0 {
+                            format!("{} x {}: {} unknown", b.one, b.other, b.unknown)
+                        } else {
+                            format!("{} x {}: {}/{}", b.one, b.other, b.covered, b.total)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if *total == 0 && *unknown > 0 {
+                    if between_str.is_empty() {
+                        format!("{owner}: uncovered partition pairs ({unknown} unknown)")
+                    } else {
+                        format!(
+                            "{owner}: uncovered partition pairs ({unknown} unknown; {between_str})"
+                        )
+                    }
+                } else if between_str.is_empty() {
+                    format!("{owner}: uncovered partition pairs {covered}/{total}")
+                } else {
+                    format!("{owner}: uncovered partition pairs {covered}/{total} ({between_str})")
+                }
+            }
+            AdequacyGateFailure::ReportedPartitionGap { owner, gap } => match &gap.kind {
+                GapKind::AxisClassUncovered { axis, class_desc } => match axis {
+                    Some(a) if !class_desc.starts_with(&format!("{a}:")) => {
+                        format!("{owner}: reported axis_class_uncovered {a}={class_desc}")
+                    }
+                    _ => format!("{owner}: reported axis_class_uncovered {class_desc}"),
+                },
+                GapKind::PairUncovered { classes } => {
+                    format!("{owner}: reported pair_uncovered {}", classes.join(" x "))
+                }
+                GapKind::Other { kind, subject } => {
+                    format!("{owner}: reported {kind} {subject}")
+                }
+                other => format!("{owner}: reported partition gap {other:?}"),
+            },
+        }
+    }
 }
 
 fn convert_module(raw: RawModule) -> ModuleReport {
@@ -385,6 +597,35 @@ fn convert_behavior(raw: RawBehavior) -> BehaviorReport {
         })
         .collect();
 
+    let reported_partition_gaps = raw
+        .findings
+        .iter()
+        .filter(|f| {
+            f.disposition == "reported"
+                && matches!(f.kind.as_str(), "axis_class_uncovered" | "pair_uncovered")
+        })
+        .map(|f| {
+            convert_behavior_finding(
+                f,
+                &raw.name,
+                partition_obligations,
+                branch_obligations,
+                interaction_groups,
+            )
+        })
+        .collect();
+
+    let uncovered_axes = raw
+        .partition
+        .as_ref()
+        .map(|p| collect_uncovered_axes(&p.axes, &raw.name))
+        .unwrap_or_default();
+    let uncovered_pairs = raw
+        .partition
+        .as_ref()
+        .and_then(|p| p.pairs.as_ref())
+        .and_then(|pairs| collect_uncovered_pairs(pairs, &raw.name));
+
     let checks = compute_behavior_checks(&raw);
     let to_be_changed_first = raw.to_be_changed_first.map(convert_to_be_changed_first);
 
@@ -393,9 +634,81 @@ fn convert_behavior(raw: RawBehavior) -> BehaviorReport {
         rows,
         gaps,
         undecided,
+        uncovered_axes,
+        uncovered_pairs,
+        reported_partition_gaps,
         checks,
         weakening: raw.weakening,
         to_be_changed_first,
+    }
+}
+
+/// ビヘイビアが参照している（または参照状況が未確定の）軸のうち、未カバーのクラスを持つ軸を抽出する。
+/// `use == "not_read"` の軸はビヘイビア本体が読まない入力のためゲート対象から除外する。
+fn collect_uncovered_axes(axes: &[RawAxis], behavior_name: &str) -> Vec<UncoveredAxis> {
+    let mut result = Vec::new();
+    for axis in axes {
+        if axis.use_kind.as_deref() == Some("not_read") {
+            continue;
+        }
+        let covered_set: BTreeSet<&str> = axis.covered.iter().map(String::as_str).collect();
+        let uncovered_classes: Vec<String> = axis
+            .classes
+            .iter()
+            .filter(|c| !covered_set.contains(c.as_str()))
+            .cloned()
+            .collect();
+        if !uncovered_classes.is_empty() {
+            let name = axis
+                .path
+                .clone()
+                .or_else(|| {
+                    axis.axis
+                        .as_deref()
+                        .map(|a| strip_behavior_prefix(a, Some(behavior_name)).to_string())
+                })
+                .unwrap_or_else(|| "<axis>".to_string());
+            result.push(UncoveredAxis {
+                axis: name,
+                uncovered_classes,
+            });
+        }
+    }
+    result
+}
+
+/// `partition.pairs` に未カバーまたは unknown のペアが残っていれば返す。
+fn collect_uncovered_pairs(pairs: &RawPairs, behavior_name: &str) -> Option<UncoveredPairs> {
+    let uncovered_between: Vec<UncoveredPairBetween> = pairs
+        .between
+        .iter()
+        .filter(|b| b.covered < b.total || b.unknown > 0)
+        .map(|b| UncoveredPairBetween {
+            one: b
+                .one
+                .as_deref()
+                .map(|s| strip_behavior_prefix(s, Some(behavior_name)).to_string())
+                .unwrap_or_else(|| "<axis>".to_string()),
+            other: b
+                .other
+                .as_deref()
+                .map(|s| strip_behavior_prefix(s, Some(behavior_name)).to_string())
+                .unwrap_or_else(|| "<axis>".to_string()),
+            covered: b.covered,
+            total: b.total,
+            unknown: b.unknown,
+        })
+        .collect();
+
+    if pairs.covered < pairs.total || pairs.unknown > 0 || !uncovered_between.is_empty() {
+        Some(UncoveredPairs {
+            covered: pairs.covered,
+            total: pairs.total,
+            unknown: pairs.unknown,
+            between: uncovered_between,
+        })
+    } else {
+        None
     }
 }
 
