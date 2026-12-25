@@ -24,6 +24,9 @@ souther-ex trip.sou
 # 省トークン出力
 souther-ex --compact trip.sou
 
+# adequacy が satisfied かつ未カバーの partition.axes / partition.pairs がないことを強制
+souther-ex --require-adequate trip.sou
+
 # souther examples のオプションはそのまま渡せる
 souther-ex --strict --behavior submit trip.sou
 souther-ex --generate trip.sou
@@ -43,6 +46,7 @@ souther examples --format json trip.sou | souther-ex --compact
 | オプション | 説明 |
 | --- | --- |
 | `--compact` | 1 ギャップ 1 行のプレーンテキスト出力（ANSI・罫線なし）[^cli-src] |
+| `--require-adequate` | `adequacy` が `satisfied` でない場合（`undetermined` 等）、または未カバーの `partition.axes` / `partition.pairs`（および `reported` の `axis_class_uncovered` / `pair_uncovered`）が 1 件でもあれば理由を stderr に出力して非ゼロ終了（`use: "not_read"` の軸は除外）[^cli-src] |
 | `--color <auto\|always\|never>` | ANSI カラー制御（デフォルト `auto`、`NO_COLOR` を尊重）[^cli-src] |
 | `-h`, `--help` | ヘルプを表示[^cli-src] |
 | `-V`, `--version` | バージョンを表示[^cli-src] |

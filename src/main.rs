@@ -83,5 +83,16 @@ fn main() -> ExitCode {
     };
 
     print!("{rendered}");
-    ExitCode::from((exit_code & 0xff) as u8)
+
+    let mut final_exit = (exit_code & 0xff) as u8;
+    if config.require_adequate
+        && let Some(failure_msg) = report.format_adequacy_gate_failures()
+    {
+        eprintln!("{failure_msg}");
+        if final_exit == 0 {
+            final_exit = 1;
+        }
+    }
+
+    ExitCode::from(final_exit)
 }
